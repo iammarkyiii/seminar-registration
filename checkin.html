@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Check-in - {{ event }}</title>
+<style>
+ body{font-family:Arial,sans-serif;margin:0;padding:16px;background:#f3f5f9}
+ .wrap{max-width:480px;margin:auto} h1{font-size:1.2rem}
+ #reader{width:100%;background:#000;border-radius:8px;overflow:hidden}
+ #result{margin-top:14px;padding:16px;border-radius:8px;font-size:1.1rem;display:none}
+ .ok{background:#dcfce7;color:#166534}.dup{background:#fef9c3;color:#854d0e}.bad{background:#fee2e2;color:#991b1b}
+ input{width:100%;box-sizing:border-box;padding:12px;font-size:1rem;border:1px solid #bbb;border-radius:6px}
+ a{display:inline-block;margin-top:16px}
+</style></head><body><div class="wrap">
+<h1>Check-in: {{ event }}</h1>
+<div id="reader"></div>
+<p>Hardware scanner? Click below and scan (the scanner types the code and presses Enter).</p>
+<input id="manual" placeholder="Scan or paste ticket ID" autofocus autocomplete="off">
+<div id="result"></div>
+<a href="/admin">View attendee list</a>
+</div>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+const out=document.getElementById('result');let last='',lastAt=0;
+async function submit(id){
+  id=id.trim();if(!id)return;
+  if(id===last&&Date.now()-lastAt<3000)return;last=id;lastAt=Date.now();
+  const r=await fetch('/api/checkin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket_id:id})});
+  const j=await r.json();
+  out.style.display='block';
+  out.className=j.status==='ok'?'ok':j.status==='duplicate'?'dup':'bad';
+  out.innerHTML=j.status==='ok'?`&#10003; <b>${esc(j.name)}</b> (${esc(j.organization)})<br>Checked In`
+    :j.status==='duplicate'?`<b>${esc(j.name)}</b><br>${esc(j.message)}`:esc(j.message);
+}
+function esc(s){const d=document.createElement('div');d.textContent=s||'';return d.innerHTML}
+const m=document.getElementById('manual');
+m.addEventListener('keydown',e=>{if(e.key==='Enter'){submit(m.value);m.value='';}});
+if(window.Html5QrcodeScanner){
+  new Html5QrcodeScanner('reader',{fps:10,qrbox:250},false).render(t=>submit(t),()=>{});
+}else{document.getElementById('reader').textContent='Camera scanner library failed to load; use the input below.';}
+</script></body></html>

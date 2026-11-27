@@ -1,0 +1,21 @@
+import os, base64, email, glob, tempfile
+d=tempfile.mkdtemp(); os.environ["DB_PATH"]=d+"/t.db"; os.environ["QR_DIR"]=d+"/qr"
+import app as A
+c=A.app.test_client()
+h={"Authorization":"Basic "+base64.b64encode(b"staff:change-me").decode()}
+bad=c.post("/register",json={"full_name":"A","email":"x","organization":"","phone":"1"}); print("invalid ->",bad.status_code,list(bad.json["errors"]))
+r=c.post("/register",json={"full_name":"Jane Doe","email":"Jane@Example.com","organization":"Acme","phone":"+1 555 123 4567"}); print("register ->",r.status_code,r.json)
+print("duplicate ->",c.post("/register",json={"full_name":"Jane Doe","email":"jane@example.com","organization":"Acme","phone":"+1 555 123 4567"}).status_code)
+row=A.sqlite3.connect(A.DB_PATH).execute("select ticket_id,full_name,email,organization,phone from attendees").fetchall(); print("db ->",row)
+tid=row[0][0]; png=A.QR_DIR/f"{tid}.png"; print("qr file ->",png.exists(),png.stat().st_size)
+try:
+    import cv2; txt,_,_=cv2.QRCodeDetector().detectAndDecode(cv2.imread(str(png))); print("qr decodes to ticket id ->",txt==tid)
+except ImportError: print("no decoder")
+f=sorted(glob.glob(str(A.OUTBOX/"*.eml")))[-1]
+m=email.message_from_bytes(open(f,"rb").read())
+print("email to",m["To"],"| parts:",[p.get_content_type() for p in m.walk()])
+os.remove(f)
+print("noauth ->",c.post("/api/checkin",json={"ticket_id":tid}).status_code)
+for i in (tid,tid,"nope"):
+    x=c.post("/api/checkin",json={"ticket_id":i},headers=h); print("checkin ->",x.status_code,x.json)
+print("pages ->",c.get("/").status_code,c.get("/checkin",headers=h).status_code,c.get("/admin",headers=h).status_code)
