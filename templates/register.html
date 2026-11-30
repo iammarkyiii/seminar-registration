@@ -1,1 +1,53 @@
-
+{% extends "base.html" %}
+{% block title %}Register - {{ event }}{% endblock %}
+{% block content %}
+<section class="hero"><h1>{{ event }}</h1><p>{{ info }}</p></section>
+<div class="card">
+ <form id="form" novalidate>
+  <h2 style="margin:0;font-size:1.15rem">Register your seat</h2>
+  <p class="muted" style="margin:4px 0 0">Fields marked * are required. Your QR ticket is emailed to you.</p>
+  <label for="full_name">Full Name *</label><input id="full_name" name="full_name" autocomplete="name" required>
+  <div class="err" data-for="full_name"></div>
+  <label for="email">Email Address *</label><input id="email" name="email" type="email" autocomplete="email" required>
+  <div class="err" data-for="email"></div>
+  <label for="organization">Organization *</label><input id="organization" name="organization" autocomplete="organization" required>
+  <div class="err" data-for="organization"></div>
+  <label for="phone">Contact Number *</label><input id="phone" name="phone" type="tel" autocomplete="tel" required>
+  <div class="err" data-for="phone"></div>
+  <div class="err" id="general"></div>
+  <button id="btn">Register</button>
+ </form>
+ <div id="done"><div class="tick">&#10003;</div><h2>You're registered!</h2>
+  <p>Your QR code ticket has been emailed to <b id="sentTo"></b>.</p>
+  <p>Show it at the check-in desk on the day.</p>
+  <p id="mailNote"></p></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const form=document.getElementById('form'),btn=document.getElementById('btn');
+form.addEventListener('submit',async e=>{
+  e.preventDefault();
+  document.querySelectorAll('.err').forEach(d=>d.textContent='');
+  form.querySelectorAll('input').forEach(i=>i.classList.remove('invalid'));
+  btn.disabled=true;btn.textContent='Submitting...';
+  const body=Object.fromEntries(new FormData(form));
+  try{
+    const r=await fetch('/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j=await r.json();
+    if(j.ok){
+      form.style.display='none';document.getElementById('done').style.display='block';
+      document.getElementById('sentTo').textContent=body.email;
+      if(j.email_status==='failed')document.getElementById('mailNote').textContent='We could not send the email. Please contact the organizers.';
+    }else{
+      let first=null;
+      for(const [k,v] of Object.entries(j.errors||{})){
+        const d=document.querySelector(`[data-for="${k}"]`);if(d)d.textContent=v;
+        const i=document.getElementById(k);if(i){i.classList.add('invalid');first=first||i;}}
+      if(first)first.focus();
+    }
+  }catch(_){document.getElementById('general').textContent='Network error. Please try again.';}
+  btn.disabled=false;btn.textContent='Register';
+});
+</script>
+{% endblock %}
