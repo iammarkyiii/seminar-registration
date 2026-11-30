@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ site_title }} - Choose an event to register{% endblock %}
+{% block mainclass %}container-wide{% endblock %}
+{% block head %}
+<meta name="description" content="Choose an event and register online. Your QR ticket is emailed to you.">
+<meta name="robots" content="index,follow">
+<link rel="canonical" href="{{ request.url_root }}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ site_title }}">
+<meta property="og:url" content="{{ request.url_root }}">
+{% endblock %}
+{% block content %}
+<section class="hero"><h1>{{ site_title }}</h1><p>Choose the event you want to attend, then fill in a short form to register.</p></section>
+{% if events %}
+<div class="event-grid">
+{% for ev in events %}
+ <article class="card event-card">
+  <h2><a href="/events/{{ ev.slug }}">{{ ev.name }}</a></h2>
+  <p class="event-meta">{% if ev.event_date %}<span>&#128197; {{ ev.event_date }}</span>{% endif %}{% if ev.venue %}<span>&#128205; {{ ev.venue }}</span>{% endif %}</p>
+  {% if ev.description %}<p>{{ short(ev.description) }}</p>{% endif %}
+  {% if is_full(ev) %}<span class="badge b-bad">Full</span>
+  {% else %}<a class="btn event-btn" href="/events/{{ ev.slug }}">Register</a>
+  {% if ev.capacity %}<p class="muted small">{{ ev.capacity - ev.registered }} seats left</p>{% endif %}{% endif %}
+ </article>
+{% endfor %}
+</div>
+{% else %}
+<div class="card"><p>No events are open for registration right now. Please check back soon.</p></div>
+{% endif %}
+{% endblock %}

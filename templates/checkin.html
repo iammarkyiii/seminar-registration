@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Check-in - {{ event }}{% endblock %}
+{% block title %}Check-in{% endblock %}
 {% block mainclass %}container-mid{% endblock %}
 {% block head %}<meta name="robots" content="noindex,nofollow">{% endblock %}
 {% block content %}
@@ -23,8 +23,8 @@ async function submit(id){
   const j=await r.json();
   out.style.display='block';
   out.className=j.status==='ok'?'ok':j.status==='duplicate'?'dup':'bad';
-  out.innerHTML=j.status==='ok'?`<span class="big">&#10003; ${esc(j.name)}</span>${esc(j.organization)}<br>Checked In`
-    :j.status==='duplicate'?`<span class="big">${esc(j.name)}</span>${esc(j.message)}`:`<span class="big">&#10007; Invalid</span>${esc(j.message)}`;
+  out.innerHTML=j.status==='ok'?`<span class="big">&#10003; ${esc(j.name)}</span>${esc(j.organization)}<br>${esc(j.event)}<br>Checked In`
+    :j.status==='duplicate'?`<span class="big">${esc(j.name)}</span>${esc(j.event)}<br>${esc(j.message)}`:`<span class="big">&#10007; Invalid</span>${esc(j.message)}`;
   m.focus();
 }
 function esc(s){const d=document.createElement('div');d.textContent=s||'';return d.innerHTML}
