@@ -14,6 +14,7 @@ h1{font-size:clamp(1.6rem,4.5vw,2.4rem);margin:0 0 16px}
 .marquee{background:#000;color:#fff;overflow:hidden;white-space:nowrap;font-family:var(--cond);text-transform:uppercase;letter-spacing:.08em;font-size:1.05rem;line-height:1}
 .marquee-track{display:inline-flex;animation:scroll 40s linear infinite;padding:10px 0;will-change:transform}
 .marquee-group{display:inline-flex;flex-shrink:0}
+.marquee:hover .marquee-track,.marquee:focus-within .marquee-track{animation-play-state:paused}
 .marquee span{padding:0 22px}
 .marquee span:after{content:"\2605";color:var(--orange);margin-left:44px}
 @keyframes scroll{to{transform:translateX(-50%)}}
@@ -69,6 +70,8 @@ button:disabled{opacity:.6;cursor:wait}
 .stat{background:var(--mustard);color:#000;border:2px solid #000;border-radius:20px;padding:16px 18px}
 .stat b{display:block;font-family:var(--display);font-size:2.2rem;line-height:1.1;color:var(--cream);text-shadow:2px 2px 0 #000}
 .stat span{font-weight:700;font-size:.9rem;text-transform:uppercase;letter-spacing:.05em}
+.stat.ok{background:var(--ok-bg)}.stat.ok b{color:var(--ok);text-shadow:none}
+.stat.pending{background:var(--warn-bg)}.stat.pending b{color:var(--warn);text-shadow:none}
 .toolbar{display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
 .toolbar input{margin:0;max-width:360px}
 .table-wrap{overflow-x:auto;background:var(--card);border:2px solid #000;border-radius:20px}
@@ -82,7 +85,8 @@ tbody tr:hover{background:var(--cream-d)}
 .empty{padding:28px;text-align:center;color:var(--muted)}
 .footer{text-align:center;background:#000;color:var(--cream);font-size:.85rem;padding:18px 16px;margin-top:20px}
 /* events */
-.event-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:24px}
+.event-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.event-card h2,.event-card h3{overflow-wrap:anywhere}
 .event-card{padding:0;margin:0;overflow:hidden;display:flex;flex-direction:column;background:var(--card)}
 .event-art{position:relative;min-height:190px;display:flex;flex-direction:column;justify-content:flex-end;padding:18px 22px;border-bottom:2px solid #000;color:var(--cream);overflow:hidden}
 .event-art .initials{font-family:var(--display);font-size:clamp(3rem,8vw,5rem);line-height:1;text-shadow:3px 3px 0 #000;position:relative}
