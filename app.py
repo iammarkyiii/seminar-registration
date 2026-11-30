@@ -29,12 +29,30 @@ SMTP_USER = os.environ.get("SMTP_USER")
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD")
 MAIL_FROM = os.environ.get("MAIL_FROM", SMTP_USER or "noreply@example.com")
 
+GOOGLE_SITE_VERIFICATION = os.environ.get("GOOGLE_SITE_VERIFICATION", "")
+
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_RE = re.compile(r"^\+?[0-9][0-9\s\-()]{6,19}$")
 
 app = Flask(__name__)
 QR_DIR.mkdir(exist_ok=True)
 OUTBOX.mkdir(exist_ok=True)
+
+
+@app.context_processor
+def inject_site_settings():
+    return {"google_verification": GOOGLE_SITE_VERIFICATION}
+
+
+PRIVATE_PREFIXES = ("/checkin", "/admin", "/qr/", "/api/")
+
+
+@app.after_request
+def no_index_private(resp):
+    """Keep staff pages, QR images and the API out of search results."""
+    if request.path.startswith(PRIVATE_PREFIXES):
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return resp
 
 
 # ---------- database ----------
@@ -129,6 +147,28 @@ def send_ticket(name: str, email: str, ticket_id: str, qr_path: Path) -> str:
 @app.get("/")
 def form():
     return render_template("register.html", event=EVENT_NAME, info=EVENT_INFO)
+
+
+@app.get("/robots.txt")
+def robots():
+    body = ("User-agent: *\nAllow: /\n"
+            "Disallow: /checkin\nDisallow: /admin\n"
+            "Disallow: /qr/\nDisallow: /api/\n\n"
+            f"Sitemap: {request.url_root}sitemap.xml\n")
+    return Response(body, mimetype="text/plain")
+
+
+@app.get("/sitemap.xml")
+def sitemap():
+    body = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            f"  <url><loc>{request.url_root}</loc></url>\n</urlset>\n")
+    return Response(body, mimetype="application/xml")
+
+
+@app.get("/healthz")
+def healthz():
+    return "ok"
 
 
 @app.post("/register")

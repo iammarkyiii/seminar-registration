@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{{ event }}{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% if google_verification %}<meta name="google-site-verification" content="{{ google_verification }}">
+{% endif %}{% block head %}{% endblock %}
+</head>
+<body>
+{% set ep = request.endpoint %}
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">{{ event }}</a>
+    <nav aria-label="Main">
+      <a href="/" {% if ep == 'form' %}class="active" aria-current="page"{% endif %}>Register</a>
+      <a href="/checkin" {% if ep == 'checkin_page' %}class="active" aria-current="page"{% endif %}>Check-in</a>
+      <a href="/admin" {% if ep == 'admin' %}class="active" aria-current="page"{% endif %}>Attendees</a>
+    </nav>
+  </div>
+</header>
+<main class="{% block mainclass %}container{% endblock %}">
+{% block content %}{% endblock %}
+</main>
+<footer class="footer">{{ event }} &middot; Staff pages (Check-in, Attendees) require a login.</footer>
+{% block scripts %}{% endblock %}
+</body></html>
