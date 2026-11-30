@@ -1,22 +1,30 @@
-"""Seminar registration: form -> SQLite -> QR ticket -> email -> check-in scanner."""
+"""Seminar registration: form -> database (SQLite or Postgres) -> QR ticket -> email -> check-in scanner."""
 import os
 import re
 import secrets
 import smtplib
 import sqlite3
+import tempfile
 import uuid
+from io import BytesIO
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
 import qrcode
-from flask import (Flask, Response, g, jsonify, render_template, request,
-                   send_from_directory)
+from flask import Flask, Response, g, jsonify, render_template, request
 
 BASE = Path(__file__).parent
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+# SQLite file used when no Postgres URL is set. Not allowed on Vercel, where the
+# filesystem is ephemeral: there a database URL is required (see check_config).
 DB_PATH = Path(os.environ.get("DB_PATH", BASE / "attendees.db"))
-QR_DIR = Path(os.environ.get("QR_DIR", BASE / "qrcodes"))
 OUTBOX = BASE / "outbox"  # emails are saved here when SMTP is not configured
+
+# Postgres (for example Neon via the Vercel Marketplace). If none is set, SQLite.
+# Use the pooled URL: a connection is opened per request, and the non-pooling
+# URL would exhaust the database's connection limit under load.
+DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or ""
 
 EVENT_NAME = os.environ.get("EVENT_NAME", "Annual Tech Seminar")
 EVENT_INFO = os.environ.get("EVENT_INFO", "Date and venue to be announced.")
@@ -35,8 +43,28 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_RE = re.compile(r"^\+?[0-9][0-9\s\-()]{6,19}$")
 
 app = Flask(__name__)
-QR_DIR.mkdir(exist_ok=True)
-OUTBOX.mkdir(exist_ok=True)
+
+
+class ConfigError(RuntimeError):
+    """Deployment is missing settings that would otherwise lose data silently."""
+
+
+def check_config(need_mail=False):
+    """On Vercel, fail loudly instead of using ephemeral storage or dropped email."""
+    if ON_VERCEL and not DATABASE_URL:
+        raise ConfigError("No database configured. Connect a Neon/Postgres "
+                          "database to this Vercel project (DATABASE_URL or POSTGRES_URL).")
+    if need_mail and ON_VERCEL and not SMTP_HOST:
+        raise ConfigError("SMTP_HOST is not set. Tickets cannot be delivered on "
+                          "Vercel without SMTP settings.")
+
+
+@app.errorhandler(ConfigError)
+def config_error(exc):
+    app.logger.error("Configuration error: %s", exc)
+    if request.path.startswith(("/register", "/api/")):
+        return jsonify(ok=False, errors={"server": "The service is not configured yet."}), 503
+    return Response("Service not configured. See the server log.", 503)
 
 
 @app.context_processor
@@ -56,11 +84,75 @@ def no_index_private(resp):
 
 
 # ---------- database ----------
+USE_PG = bool(DATABASE_URL)
+_schema_ready = False
+
+SCHEMA_SQLITE = """CREATE TABLE IF NOT EXISTS attendees (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id TEXT NOT NULL UNIQUE,
+    full_name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    organization TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    email_status TEXT NOT NULL DEFAULT 'pending',
+    checked_in_at TEXT)"""
+SCHEMA_PG = SCHEMA_SQLITE.replace("INTEGER PRIMARY KEY AUTOINCREMENT",
+                                  "BIGSERIAL PRIMARY KEY")
+
+
+def pg_url():
+    """libpq-friendly URL: postgres:// -> postgresql://, drop pooler-only options."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+    url = DATABASE_URL
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    parts = urlsplit(url)
+    query = [(k, v) for k, v in parse_qsl(parts.query)
+             if k not in ("supa", "pgbouncer")]
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
+def connect():
+    if USE_PG:
+        import psycopg
+        from psycopg.rows import dict_row
+        # prepare_threshold=None: safe behind Neon/Supabase connection poolers
+        return psycopg.connect(pg_url(), row_factory=dict_row,
+                               prepare_threshold=None)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def integrity_errors():
+    if USE_PG:
+        import psycopg
+        return (psycopg.errors.UniqueViolation,)
+    return (sqlite3.IntegrityError,)
+
+
 def db():
+    """Per-request connection. The table is created once per process, on first use."""
+    global _schema_ready
     if "db" not in g:
-        g.db = sqlite3.connect(DB_PATH)
-        g.db.row_factory = sqlite3.Row
+        check_config()
+        g.db = connect()
+        if not _schema_ready:
+            if USE_PG:
+                # serialise parallel cold starts; the lock is released on commit
+                g.db.execute("SELECT pg_advisory_xact_lock(727274)")
+            g.db.execute(SCHEMA_PG if USE_PG else SCHEMA_SQLITE)
+            g.db.commit()
+            _schema_ready = True
     return g.db
+
+
+def q(sql, params=()):
+    """Run SQL written with ? placeholders on either database."""
+    if USE_PG:
+        sql = sql.replace("?", "%s")
+    return db().execute(sql, params)
 
 
 @app.teardown_appcontext
@@ -68,23 +160,6 @@ def close_db(_):
     conn = g.pop("db", None)
     if conn:
         conn.close()
-
-
-def init_db():
-    with sqlite3.connect(DB_PATH) as c:
-        c.execute("""CREATE TABLE IF NOT EXISTS attendees (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ticket_id TEXT NOT NULL UNIQUE,
-            full_name TEXT NOT NULL,
-            email TEXT NOT NULL UNIQUE,
-            organization TEXT NOT NULL,
-            phone TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            email_status TEXT NOT NULL DEFAULT 'pending',
-            checked_in_at TEXT)""")
-
-
-init_db()
 
 
 # ---------- auth for staff pages ----------
@@ -104,13 +179,25 @@ def staff_required(fn):
 
 
 # ---------- QR + email ----------
-def make_qr(ticket_id: str) -> Path:
-    path = QR_DIR / f"{ticket_id}.png"
-    qrcode.make(ticket_id, box_size=10, border=4).save(path)
-    return path
+def make_qr(ticket_id: str) -> bytes:
+    """Return the QR code as PNG bytes. Nothing is written to disk."""
+    buf = BytesIO()
+    qrcode.make(ticket_id, box_size=10, border=4).save(buf, format="PNG")
+    return buf.getvalue()
 
 
-def send_ticket(name: str, email: str, ticket_id: str, qr_path: Path) -> str:
+def outbox_dir() -> Path:
+    """Folder for saved emails; falls back to the temp folder if not writable."""
+    for d in (OUTBOX, Path(tempfile.gettempdir()) / "outbox"):
+        try:
+            d.mkdir(exist_ok=True)
+            return d
+        except OSError:
+            continue
+    return Path(tempfile.gettempdir())
+
+
+def send_ticket(name: str, email: str, ticket_id: str, qr_png: bytes) -> str:
     msg = EmailMessage()
     msg["Subject"] = f"Your ticket for {EVENT_NAME}"
     msg["From"] = MAIL_FROM
@@ -126,10 +213,14 @@ def send_ticket(name: str, email: str, ticket_id: str, qr_path: Path) -> str:
         <img src="cid:qr" alt="QR ticket" width="260" height="260">
         <p style="color:#666">Ticket ID: {ticket_id}</p></body></html>""",
         subtype="html")
-    msg.get_payload()[1].add_related(qr_path.read_bytes(), "image", "png",
+    msg.get_payload()[1].add_related(qr_png, "image", "png",
                                      cid="<qr>", filename="ticket.png")
     if not SMTP_HOST:  # dev/test mode: save instead of sending
-        (OUTBOX / f"{ticket_id}.eml").write_bytes(bytes(msg))
+        try:
+            (outbox_dir() / f"{ticket_id}.eml").write_bytes(bytes(msg))
+        except OSError as exc:
+            app.logger.error("Could not save email for %s: %s", email, exc)
+            return "failed"
         return "saved_to_outbox"
     try:
         with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20) as s:
@@ -189,22 +280,23 @@ def register():
     if errors:
         return jsonify(ok=False, errors=errors), 400
 
+    check_config(need_mail=True)
     ticket_id = uuid.uuid4().hex
     try:
-        db().execute(
-            "INSERT INTO attendees (ticket_id, full_name, email, organization,"
-            " phone, created_at) VALUES (?,?,?,?,?,?)",
-            (ticket_id, f["full_name"], f["email"], f["organization"],
-             f["phone"], datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        q("INSERT INTO attendees (ticket_id, full_name, email, organization,"
+          " phone, created_at) VALUES (?,?,?,?,?,?)",
+          (ticket_id, f["full_name"], f["email"], f["organization"],
+           f["phone"], datetime.now(timezone.utc).isoformat(timespec="seconds")))
         db().commit()
-    except sqlite3.IntegrityError:
+    except integrity_errors():
+        db().rollback()
         return jsonify(ok=False,
                        errors={"email": "This email is already registered."}), 409
 
-    qr_path = make_qr(ticket_id)
-    status = send_ticket(f["full_name"], f["email"], ticket_id, qr_path)
-    db().execute("UPDATE attendees SET email_status=? WHERE ticket_id=?",
-                 (status, ticket_id))
+    status = send_ticket(f["full_name"], f["email"], ticket_id,
+                         make_qr(ticket_id))
+    q("UPDATE attendees SET email_status=? WHERE ticket_id=?",
+      (status, ticket_id))
     db().commit()
     return jsonify(ok=True, email_status=status)
 
@@ -220,8 +312,7 @@ def checkin_page():
 @staff_required
 def checkin():
     ticket_id = ((request.get_json(silent=True) or {}).get("ticket_id") or "").strip()
-    row = db().execute("SELECT * FROM attendees WHERE ticket_id=?",
-                       (ticket_id,)).fetchone()
+    row = q("SELECT * FROM attendees WHERE ticket_id=?", (ticket_id,)).fetchone()
     if not row:
         return jsonify(status="invalid", message="Ticket not found."), 404
     if row["checked_in_at"]:
@@ -229,8 +320,7 @@ def checkin():
                        organization=row["organization"],
                        message=f"Already checked in at {row['checked_in_at']}"), 409
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    db().execute("UPDATE attendees SET checked_in_at=? WHERE ticket_id=?",
-                 (now, ticket_id))
+    q("UPDATE attendees SET checked_in_at=? WHERE ticket_id=?", (now, ticket_id))
     db().commit()
     return jsonify(status="ok", name=row["full_name"],
                    organization=row["organization"], message="Checked In")
@@ -239,7 +329,7 @@ def checkin():
 @app.get("/admin")
 @staff_required
 def admin():
-    rows = db().execute("SELECT * FROM attendees ORDER BY id DESC").fetchall()
+    rows = q("SELECT * FROM attendees ORDER BY id DESC").fetchall()
     return render_template("admin.html", rows=rows, event=EVENT_NAME)
 
 
@@ -248,7 +338,7 @@ def admin():
 def qr_file(ticket_id):
     if not re.fullmatch(r"[0-9a-f]{32}", ticket_id):
         return "Not found", 404
-    return send_from_directory(QR_DIR, f"{ticket_id}.png")
+    return Response(make_qr(ticket_id), mimetype="image/png")
 
 
 if __name__ == "__main__":
