@@ -3,7 +3,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}{{ event }}{% endblock %}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-{% block head %}{% endblock %}
+{% if google_verification %}<meta name="google-site-verification" content="{{ google_verification }}">
+{% endif %}{% block head %}{% endblock %}
 </head>
 <body>
 {% set ep = request.endpoint %}

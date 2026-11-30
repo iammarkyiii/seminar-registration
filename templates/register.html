@@ -1,5 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Register - {{ event }}{% endblock %}
+{% block head %}
+<meta name="description" content="Register for {{ event }}. {{ info }}">
+<meta name="robots" content="index,follow">
+<link rel="canonical" href="{{ request.url_root }}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ event }}">
+<meta property="og:description" content="{{ info }}">
+<meta property="og:url" content="{{ request.url_root }}">
+{% endblock %}
 {% block content %}
 <section class="hero"><h1>{{ event }}</h1><p>{{ info }}</p></section>
 <div class="card">

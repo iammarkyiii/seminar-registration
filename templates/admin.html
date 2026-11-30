@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Attendees - {{ event }}{% endblock %}
 {% block mainclass %}container-wide{% endblock %}
+{% block head %}<meta name="robots" content="noindex,nofollow">{% endblock %}
 {% block content %}
 {% set total = rows|length %}
 {% set done = rows|selectattr('checked_in_at')|list|length %}
