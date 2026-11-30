@@ -1,17 +1,20 @@
 import os, base64, email, glob, tempfile
-d=tempfile.mkdtemp(); os.environ["DB_PATH"]=d+"/t.db"; os.environ["QR_DIR"]=d+"/qr"
+d=tempfile.mkdtemp(); os.environ["DB_PATH"]=d+"/t.db"
 import app as A
 c=A.app.test_client()
 h={"Authorization":"Basic "+base64.b64encode(b"staff:change-me").decode()}
 bad=c.post("/register",json={"full_name":"A","email":"x","organization":"","phone":"1"}); print("invalid ->",bad.status_code,list(bad.json["errors"]))
 r=c.post("/register",json={"full_name":"Jane Doe","email":"Jane@Example.com","organization":"Acme","phone":"+1 555 123 4567"}); print("register ->",r.status_code,r.json)
 print("duplicate ->",c.post("/register",json={"full_name":"Jane Doe","email":"jane@example.com","organization":"Acme","phone":"+1 555 123 4567"}).status_code)
-row=A.sqlite3.connect(A.DB_PATH).execute("select ticket_id,full_name,email,organization,phone from attendees").fetchall(); print("db ->",row)
-tid=row[0][0]; png=A.QR_DIR/f"{tid}.png"; print("qr file ->",png.exists(),png.stat().st_size)
+with A.app.app_context():
+    row=[tuple(r.values()) if isinstance(r,dict) else tuple(r) for r in A.q("select ticket_id,full_name,email,organization,phone from attendees").fetchall()]
+print("db ->",row)
+tid=row[0][0]
+qr=c.get(f"/qr/{tid}.png",headers=h); print("qr route ->",qr.status_code,qr.content_type,len(qr.data),"| noauth ->",c.get(f"/qr/{tid}.png").status_code)
 try:
-    import cv2; txt,_,_=cv2.QRCodeDetector().detectAndDecode(cv2.imread(str(png))); print("qr decodes to ticket id ->",txt==tid)
+    import cv2, numpy as np; txt,_,_=cv2.QRCodeDetector().detectAndDecode(cv2.imdecode(np.frombuffer(qr.data,np.uint8),cv2.IMREAD_COLOR)); print("qr decodes to ticket id ->",txt==tid)
 except ImportError: print("no decoder")
-f=sorted(glob.glob(str(A.OUTBOX/"*.eml")))[-1]
+f=sorted(glob.glob(str(A.outbox_dir()/"*.eml")))[-1]
 m=email.message_from_bytes(open(f,"rb").read())
 print("email to",m["To"],"| parts:",[p.get_content_type() for p in m.walk()])
 os.remove(f)

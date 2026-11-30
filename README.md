@@ -1,6 +1,6 @@
 # Seminar Registration
 
-A Flask website: registration form -> SQLite -> unique QR ticket -> emailed ticket -> staff check-in scanner.
+A Flask website: registration form -> database (SQLite locally, Postgres online) -> unique QR ticket -> emailed ticket -> staff check-in scanner.
 This guide assumes Windows and VS Code, and no prior deployment experience.
 
 | URL | Who | Purpose |
@@ -79,7 +79,29 @@ pip install -r requirements.txt
 Notes for the free tier:
 - Free sites expire unless you click **Run until 3 months from today** on the Web tab. Do this every 3 months.
 - Free accounts can only make outbound connections to an allowlist of hosts. `smtp.gmail.com` on port 587 works.
-- The SQLite database and QR images are stored on the PythonAnywhere disk. Download `attendees.db` as a backup after the event.
+- The SQLite database is stored on the PythonAnywhere disk. Download `attendees.db` as a backup after the event. QR images are generated on demand and are not stored.
+
+## 3b. Put it online with Vercel (free, uses a Neon Postgres database)
+Vercel cannot keep files, so SQLite does not persist there. The app uses a free Postgres database instead, and QR codes are generated in memory. Locally and on PythonAnywhere nothing changes (SQLite is used when no database URL is set).
+
+1. Push this folder to GitHub and import the repository in [Vercel](https://vercel.com/new). Vercel detects `app.py` as a Flask app.
+2. In your Vercel project open the **Storage** tab (or **Marketplace**), choose **Neon** (Postgres), create a free database and **Connect** it to the project. Vercel adds `DATABASE_URL` (and `POSTGRES_URL`) automatically. The app creates its table on first use.
+3. Open **Settings > Environment Variables** and add:
+
+| Name | Value |
+|---|---|
+| `STAFF_PASSWORD` | a long password for `/admin` and `/checkin` |
+| `STAFF_USER` | optional, default `staff` |
+| `SMTP_HOST` | `smtp.gmail.com` |
+| `SMTP_PORT` | `587` |
+| `SMTP_USER` | your Gmail address |
+| `SMTP_PASSWORD` | your 16-character Gmail App Password (see section 2) |
+| `MAIL_FROM` | your Gmail address |
+| `EVENT_NAME`, `EVENT_INFO` | shown on the page and in the email |
+| `GOOGLE_SITE_VERIFICATION` | optional, see section 4 |
+
+4. Go to **Deployments**, open the latest one and choose **Redeploy** so the new variables apply.
+5. If you see `500` or `FUNCTION_INVOCATION_FAILED`, open the project's **Logs** tab (Runtime Logs) and read the error. Common causes: the Neon database is not connected to the project, or a variable has a typo.
 
 ## 4. Get found in search
 The public page already has a title, description, canonical link, Open Graph tags, `robots.txt` and `sitemap.xml`. Staff pages are marked `noindex`. Now tell the search engines:
@@ -99,4 +121,5 @@ Be realistic: indexing usually takes days to weeks, and a free `pythonanywhere.c
 ## Notes
 - QR content is a random 32-hex ticket ID, so no personal data is in the code.
 - Second scan of the same ticket shows "Already checked in".
+- Without `SMTP_HOST` emails are saved as `.eml` files in `outbox/` (or the system temp folder if that is read-only) instead of being sent.
 - `attendees.db`, `qrcodes/`, `outbox/` and `.venv/` are git-ignored.
