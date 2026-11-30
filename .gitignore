@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+attendees.db
+qrcodes/
+outbox/
+.agents/

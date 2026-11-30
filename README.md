@@ -17,6 +17,15 @@ STAFF_PASSWORD=choose-a-password .venv/bin/python app.py     # http://localhost:
 Staff login: user `staff` (override with `STAFF_USER`), password from `STAFF_PASSWORD`.
 Camera access needs HTTPS (or localhost) in the phone's browser.
 
+## Folder layout
+```
+app.py                  Flask routes, DB, QR, email
+templates/base.html     shared layout (navbar, footer)
+templates/register.html, checkin.html, admin.html   pages extending base.html
+static/style.css        shared styles (no build step)
+e2e_test.py             end-to-end test
+```
+
 ## Email
 Without `SMTP_HOST`, emails are saved to `outbox/<ticket>.eml` (open in any mail client to inspect).
 For real delivery set:

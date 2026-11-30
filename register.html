@@ -1,21 +1,11 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Register - {{ event }}</title>
-<style>
- body{font-family:Arial,sans-serif;background:#f3f5f9;margin:0;padding:24px}
- .card{max-width:440px;margin:auto;background:#fff;padding:28px;border-radius:10px;box-shadow:0 2px 10px #0001}
- h1{margin-top:0;font-size:1.4rem} p.info{color:#555}
- label{display:block;margin-top:14px;font-weight:bold;font-size:.9rem}
- input{width:100%;box-sizing:border-box;padding:10px;margin-top:4px;border:1px solid #bbb;border-radius:6px;font-size:1rem}
- .err{color:#c0392b;font-size:.85rem;min-height:1em}
- button{margin-top:20px;width:100%;padding:12px;background:#2563eb;color:#fff;border:0;border-radius:6px;font-size:1rem;cursor:pointer}
- button:disabled{opacity:.6}
- #done{display:none;text-align:center} #done h2{color:#15803d}
-</style></head><body>
+{% extends "base.html" %}
+{% block title %}Register - {{ event }}{% endblock %}
+{% block content %}
+<section class="hero"><h1>{{ event }}</h1><p>{{ info }}</p></section>
 <div class="card">
  <form id="form" novalidate>
-  <h1>{{ event }}</h1><p class="info">{{ info }}</p>
+  <h2 style="margin:0;font-size:1.15rem">Register your seat</h2>
+  <p class="muted" style="margin:4px 0 0">Fields marked * are required. Your QR ticket is emailed to you.</p>
   <label for="full_name">Full Name *</label><input id="full_name" name="full_name" autocomplete="name" required>
   <div class="err" data-for="full_name"></div>
   <label for="email">Email Address *</label><input id="email" name="email" type="email" autocomplete="email" required>
@@ -27,15 +17,19 @@
   <div class="err" id="general"></div>
   <button id="btn">Register</button>
  </form>
- <div id="done"><h2>You're registered!</h2>
+ <div id="done"><div class="tick">&#10003;</div><h2>You're registered!</h2>
   <p>Your QR code ticket has been emailed to <b id="sentTo"></b>.</p>
-  <p id="mailNote" style="color:#b45309"></p></div>
+  <p>Show it at the check-in desk on the day.</p>
+  <p id="mailNote"></p></div>
 </div>
+{% endblock %}
+{% block scripts %}
 <script>
 const form=document.getElementById('form'),btn=document.getElementById('btn');
 form.addEventListener('submit',async e=>{
   e.preventDefault();
   document.querySelectorAll('.err').forEach(d=>d.textContent='');
+  form.querySelectorAll('input').forEach(i=>i.classList.remove('invalid'));
   btn.disabled=true;btn.textContent='Submitting...';
   const body=Object.fromEntries(new FormData(form));
   try{
@@ -46,10 +40,14 @@ form.addEventListener('submit',async e=>{
       document.getElementById('sentTo').textContent=body.email;
       if(j.email_status==='failed')document.getElementById('mailNote').textContent='We could not send the email. Please contact the organizers.';
     }else{
+      let first=null;
       for(const [k,v] of Object.entries(j.errors||{})){
-        const d=document.querySelector(`[data-for="${k}"]`);if(d)d.textContent=v;}
+        const d=document.querySelector(`[data-for="${k}"]`);if(d)d.textContent=v;
+        const i=document.getElementById(k);if(i){i.classList.add('invalid');first=first||i;}}
+      if(first)first.focus();
     }
   }catch(_){document.getElementById('general').textContent='Network error. Please try again.';}
   btn.disabled=false;btn.textContent='Register';
 });
-</script></body></html>
+</script>
+{% endblock %}
