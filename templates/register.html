@@ -1,18 +1,24 @@
 {% extends "base.html" %}
-{% block title %}Register - {{ event }}{% endblock %}
+{% block title %}Register - {{ ev.name }}{% endblock %}
 {% block head %}
-<meta name="description" content="Register for {{ event }}. {{ info }}">
+<meta name="description" content="Register for {{ ev.name }}.{% if ev.event_date %} {{ ev.event_date }}.{% endif %}{% if ev.venue %} {{ ev.venue }}.{% endif %}">
 <meta name="robots" content="index,follow">
-<link rel="canonical" href="{{ request.url_root }}">
+<link rel="canonical" href="{{ request.base_url }}">
 <meta property="og:type" content="website">
-<meta property="og:title" content="{{ event }}">
-<meta property="og:description" content="{{ info }}">
-<meta property="og:url" content="{{ request.url_root }}">
+<meta property="og:title" content="{{ ev.name }}">
+<meta property="og:description" content="{{ ev.description }}">
+<meta property="og:url" content="{{ request.base_url }}">
 {% endblock %}
 {% block content %}
-<section class="hero"><h1>{{ event }}</h1><p>{{ info }}</p></section>
+<p class="small"><a href="/">&larr; All events</a></p>
+<section class="hero"><h1>{{ ev.name }}</h1>
+{% if ev.event_date or ev.venue %}<p class="event-meta">{% if ev.event_date %}<span>&#128197; {{ ev.event_date }}</span>{% endif %}{% if ev.venue %}<span>&#128205; {{ ev.venue }}</span>{% endif %}</p>{% endif %}
+{% if ev.description %}<p class="pre">{{ ev.description }}</p>{% endif %}</section>
+{% if notice %}
+<div class="card"><p><b>{{ notice }}</b></p><p><a href="/">Choose another event</a></p></div>
+{% else %}
 <div class="card">
- <form id="form" novalidate>
+ <form id="form" data-slug="{{ ev.slug }}" novalidate>
   <h2 style="margin:0;font-size:1.15rem">Register your seat</h2>
   <p class="muted" style="margin:4px 0 0">Fields marked * are required. Your QR ticket is emailed to you.</p>
   <label for="full_name">Full Name *</label><input id="full_name" name="full_name" autocomplete="name" required>
@@ -31,8 +37,10 @@
   <p>Show it at the check-in desk on the day.</p>
   <p id="mailNote"></p></div>
 </div>
+{% endif %}
 {% endblock %}
 {% block scripts %}
+{% if not notice %}
 <script>
 const form=document.getElementById('form'),btn=document.getElementById('btn');
 form.addEventListener('submit',async e=>{
@@ -40,7 +48,7 @@ form.addEventListener('submit',async e=>{
   document.querySelectorAll('.err').forEach(d=>d.textContent='');
   form.querySelectorAll('input').forEach(i=>i.classList.remove('invalid'));
   btn.disabled=true;btn.textContent='Submitting...';
-  const body=Object.fromEntries(new FormData(form));
+  const body=Object.fromEntries(new FormData(form));body.slug=form.dataset.slug;
   try{
     const r=await fetch('/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json();
@@ -53,10 +61,12 @@ form.addEventListener('submit',async e=>{
       for(const [k,v] of Object.entries(j.errors||{})){
         const d=document.querySelector(`[data-for="${k}"]`);if(d)d.textContent=v;
         const i=document.getElementById(k);if(i){i.classList.add('invalid');first=first||i;}}
+      if(j.errors&&j.errors.event)document.getElementById('general').textContent=j.errors.event;
       if(first)first.focus();
     }
   }catch(_){document.getElementById('general').textContent='Network error. Please try again.';}
   btn.disabled=false;btn.textContent='Register';
 });
 </script>
+{% endif %}
 {% endblock %}

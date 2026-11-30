@@ -5,9 +5,11 @@ This guide assumes Windows and VS Code, and no prior deployment experience.
 
 | URL | Who | Purpose |
 |---|---|---|
-| `/` | everyone | registration form (the only page search engines index) |
+| `/` | everyone | home page: list of open events, pick one to register (search engines index it) |
+| `/events/<name>` | everyone | registration form for one event (also indexed) |
+| `/admin/events` | staff (login) | create events, open/close registration, see counts per event |
 | `/checkin` | staff (login) | camera QR scanner + input for USB/Bluetooth barcode scanners |
-| `/admin` | staff (login) | attendee list, email status, check-in times, QR images |
+| `/admin` | staff (login) | attendee list (filter by event), email status, check-in times, QR images |
 | `/robots.txt`, `/sitemap.xml` | search engines | tell crawlers what to index |
 | `/healthz` | monitoring | returns `ok` |
 
@@ -19,12 +21,25 @@ Camera access needs HTTPS (or localhost). PythonAnywhere provides HTTPS.
 app.py                    Flask routes, DB, QR, email, robots/sitemap
 wsgi_pythonanywhere.py    example WSGI file for PythonAnywhere
 templates/base.html       shared layout (navbar, footer, SEO meta tags)
-templates/register.html, checkin.html, admin.html   pages extending base.html
+templates/events.html (home), register.html (one event), admin_events.html, checkin.html, admin.html, not_found.html   pages extending base.html
 static/style.css          shared styles (no build step)
 e2e_test.py               end-to-end test
 requirements.txt          Python dependencies
 ```
 Flask only finds pages in `templates/` and CSS in `static/`, so keep this layout.
+
+## Creating events (staff)
+1. Open `/admin/events` and log in (user `staff`, password from `STAFF_PASSWORD`).
+2. Under **Create a new event** type the name (required). Optionally add the date, venue, details and number of seats. Leave seats empty for no limit.
+3. Click **Create event**. It appears on the home page (`/`) straight away, and people click **Register** on the event they want.
+4. In the **All events** table use **Close** to stop registrations (the event disappears from the home page) and **Reopen** to start them again. **Attendees** shows the people registered for that event.
+
+Good to know:
+- One registration per email address **per event**. The same person can register for two different events, but not twice for the same one. A full event (seats used up) or a closed event refuses new registrations.
+- Event text is shown as plain text, so characters like `<` cannot break the pages.
+- Check-in works with any ticket and shows which event it belongs to.
+- Existing data: the first time the new version runs, the app updates the database by itself. Everyone who registered before is moved to a default event named from `EVENT_NAME` (details from `EVENT_INFO`), keeping their tickets and check-in status. Nothing is deleted. The old rule "one email in the whole database" is removed in the process (on SQLite the table is copied in a single transaction; on Postgres only the constraint `attendees_email_key` is dropped).
+- `SITE_TITLE` (optional) sets the name shown in the top bar.
 
 ## 1. Run on your computer (Windows + VS Code)
 1. Install [Python 3.10+](https://www.python.org/downloads/) (tick "Add python.exe to PATH") and VS Code.
@@ -39,7 +54,7 @@ py app.py
 ```
 4. Open http://localhost:5000. Stop the server with Ctrl+C.
 
-To run the test: `py e2e_test.py`.
+To run the test: `py e2e_test.py`. To test against Postgres, set `DATABASE_URL` to an empty scratch database first (the test drops the `events` and `attendees` tables there).
 
 ## 2. Email setup (Gmail App Password)
 Without `SMTP_HOST`, emails are saved to `outbox/<ticket>.eml` instead of being sent (open them in any mail client).
@@ -85,7 +100,7 @@ Notes for the free tier:
 Vercel cannot keep files, so SQLite does not persist there. The app uses a free Postgres database instead, and QR codes are generated in memory. Locally and on PythonAnywhere nothing changes (SQLite is used when no database URL is set).
 
 1. Push this folder to GitHub and import the repository in [Vercel](https://vercel.com/new). Vercel detects `app.py` as a Flask app.
-2. In your Vercel project open the **Storage** tab (or **Marketplace**), choose **Neon** (Postgres), create a free database and **Connect** it to the project. Vercel adds `DATABASE_URL` (and `POSTGRES_URL`) automatically. The app creates its table on first use. Use the pooled connection string (the app opens one connection per request).
+2. In your Vercel project open the **Storage** tab (or **Marketplace**), choose **Neon** (Postgres), create a free database and **Connect** it to the project. Vercel adds `DATABASE_URL` (and `POSTGRES_URL`) automatically. The app creates and updates its tables on first use. Use the pooled connection string (the app opens one connection per request).
 3. Open **Settings > Environment Variables** and add:
 
 | Name | Value |
@@ -97,7 +112,8 @@ Vercel cannot keep files, so SQLite does not persist there. The app uses a free 
 | `SMTP_USER` | your Gmail address |
 | `SMTP_PASSWORD` | your 16-character Gmail App Password (see section 2) |
 | `MAIL_FROM` | your Gmail address |
-| `EVENT_NAME`, `EVENT_INFO` | shown on the page and in the email |
+| `EVENT_NAME`, `EVENT_INFO` | only used to name the default event that holds earlier registrations (new events are created at `/admin/events`) |
+| `SITE_TITLE` | optional, name in the top bar |
 | `GOOGLE_SITE_VERIFICATION` | optional, see section 4 |
 
 4. Go to **Deployments**, open the latest one and choose **Redeploy** so the new variables apply.
