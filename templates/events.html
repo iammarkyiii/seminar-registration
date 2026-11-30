@@ -15,12 +15,18 @@
 <div class="event-grid">
 {% for ev in events %}
  <article class="card event-card">
-  <h2><a href="/events/{{ ev.slug }}">{{ ev.name }}</a></h2>
-  <p class="event-meta">{% if ev.event_date %}<span>&#128197; {{ ev.event_date }}</span>{% endif %}{% if ev.venue %}<span>&#128205; {{ ev.venue }}</span>{% endif %}</p>
-  {% if ev.description %}<p>{{ short(ev.description) }}</p>{% endif %}
-  {% if is_full(ev) %}<span class="badge b-bad">Full</span>
-  {% else %}<a class="btn event-btn" href="/events/{{ ev.slug }}">Register</a>
-  {% if ev.capacity %}<p class="muted small">{{ ev.capacity - ev.registered }} seats left</p>{% endif %}{% endif %}
+  <div class="event-art art{{ loop.index0 % 5 }}" aria-hidden="true">
+   <span class="initials">{{ ev.name.split()[:3]|map('first')|join|upper }}</span>
+   {% if ev.event_date %}<span class="when">{{ ev.event_date }}</span>{% endif %}
+  </div>
+  <div class="event-body">
+   <h2><a href="/events/{{ ev.slug }}">{{ ev.name }}</a></h2>
+   <p class="event-meta">{% if ev.event_date %}<span>&#128197; {{ ev.event_date }}</span>{% endif %}{% if ev.venue %}<span>&#128205; {{ ev.venue }}</span>{% endif %}</p>
+   {% if ev.description %}<p>{{ short(ev.description) }}</p>{% endif %}
+   {% if ev.capacity and not is_full(ev) %}<p class="muted small">{{ ev.capacity - ev.registered }} seats left</p>{% endif %}
+  </div>
+  {% if is_full(ev) %}<span class="label-bar">Full</span>
+  {% else %}<a class="label-bar" href="/events/{{ ev.slug }}" aria-label="Register for {{ ev.name }}">Register</a>{% endif %}
  </article>
 {% endfor %}
 </div>
