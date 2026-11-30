@@ -28,3 +28,12 @@ hp=c.get("/").text; print("home meta description ->",'name="description"' in hp,
 ad=c.get("/admin",headers=h); print("admin X-Robots-Tag ->",ad.headers.get("X-Robots-Tag"),"| meta noindex ->",'content="noindex,nofollow"' in ad.text)
 print("401 X-Robots-Tag ->",c.get("/admin").status_code,c.get("/admin").headers.get("X-Robots-Tag"))
 print("healthz ->",c.get("/healthz").status_code)
+# --- Postgres URL handling and Vercel guards (no Postgres server needed) ---
+A.DATABASE_URL="postgres://u:p@h/db?sslmode=require&pgbouncer=true&supa=x"
+print("pg_url ->",A.pg_url()=="postgresql://u:p@h/db?sslmode=require")
+A.DATABASE_URL=""
+A.ON_VERCEL=True
+r=c.post("/register",json={"full_name":"Jo Bloggs","email":"jo@example.com","organization":"X","phone":"+1 555 123 4567"}); print("vercel no db ->",r.status_code)
+A.DATABASE_URL="postgres://x"; A.SMTP_HOST=None
+r=c.post("/register",json={"full_name":"Jo Bloggs","email":"jo@example.com","organization":"X","phone":"+1 555 123 4567"}); print("vercel no smtp ->",r.status_code)
+A.ON_VERCEL=False; A.DATABASE_URL=""

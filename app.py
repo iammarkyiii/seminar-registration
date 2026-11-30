@@ -16,15 +16,15 @@ from flask import Flask, Response, g, jsonify, render_template, request
 
 BASE = Path(__file__).parent
 ON_VERCEL = bool(os.environ.get("VERCEL"))
-# SQLite file used when no Postgres URL is set. Vercel only allows writes in /tmp
-# (and it is not kept between requests), so use Postgres there.
-DB_PATH = Path(os.environ.get(
-    "DB_PATH", "/tmp/attendees.db" if ON_VERCEL else BASE / "attendees.db"))
+# SQLite file used when no Postgres URL is set. Not allowed on Vercel, where the
+# filesystem is ephemeral: there a database URL is required (see check_config).
+DB_PATH = Path(os.environ.get("DB_PATH", BASE / "attendees.db"))
 OUTBOX = BASE / "outbox"  # emails are saved here when SMTP is not configured
 
 # Postgres (for example Neon via the Vercel Marketplace). If none is set, SQLite.
-DATABASE_URL = (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
-                or os.environ.get("POSTGRES_URL_NON_POOLING") or "")
+# Use the pooled URL: a connection is opened per request, and the non-pooling
+# URL would exhaust the database's connection limit under load.
+DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or ""
 
 EVENT_NAME = os.environ.get("EVENT_NAME", "Annual Tech Seminar")
 EVENT_INFO = os.environ.get("EVENT_INFO", "Date and venue to be announced.")
@@ -43,6 +43,28 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_RE = re.compile(r"^\+?[0-9][0-9\s\-()]{6,19}$")
 
 app = Flask(__name__)
+
+
+class ConfigError(RuntimeError):
+    """Deployment is missing settings that would otherwise lose data silently."""
+
+
+def check_config(need_mail=False):
+    """On Vercel, fail loudly instead of using ephemeral storage or dropped email."""
+    if ON_VERCEL and not DATABASE_URL:
+        raise ConfigError("No database configured. Connect a Neon/Postgres "
+                          "database to this Vercel project (DATABASE_URL or POSTGRES_URL).")
+    if need_mail and ON_VERCEL and not SMTP_HOST:
+        raise ConfigError("SMTP_HOST is not set. Tickets cannot be delivered on "
+                          "Vercel without SMTP settings.")
+
+
+@app.errorhandler(ConfigError)
+def config_error(exc):
+    app.logger.error("Configuration error: %s", exc)
+    if request.path.startswith(("/register", "/api/")):
+        return jsonify(ok=False, errors={"server": "The service is not configured yet."}), 503
+    return Response("Service not configured. See the server log.", 503)
 
 
 @app.context_processor
@@ -114,8 +136,12 @@ def db():
     """Per-request connection. The table is created once per process, on first use."""
     global _schema_ready
     if "db" not in g:
+        check_config()
         g.db = connect()
         if not _schema_ready:
+            if USE_PG:
+                # serialise parallel cold starts; the lock is released on commit
+                g.db.execute("SELECT pg_advisory_xact_lock(727274)")
             g.db.execute(SCHEMA_PG if USE_PG else SCHEMA_SQLITE)
             g.db.commit()
             _schema_ready = True
@@ -254,13 +280,13 @@ def register():
     if errors:
         return jsonify(ok=False, errors=errors), 400
 
+    check_config(need_mail=True)
     ticket_id = uuid.uuid4().hex
     try:
-        q(
-            "INSERT INTO attendees (ticket_id, full_name, email, organization,"
-            " phone, created_at) VALUES (?,?,?,?,?,?)",
-            (ticket_id, f["full_name"], f["email"], f["organization"],
-             f["phone"], datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        q("INSERT INTO attendees (ticket_id, full_name, email, organization,"
+          " phone, created_at) VALUES (?,?,?,?,?,?)",
+          (ticket_id, f["full_name"], f["email"], f["organization"],
+           f["phone"], datetime.now(timezone.utc).isoformat(timespec="seconds")))
         db().commit()
     except integrity_errors():
         db().rollback()
@@ -270,7 +296,7 @@ def register():
     status = send_ticket(f["full_name"], f["email"], ticket_id,
                          make_qr(ticket_id))
     q("UPDATE attendees SET email_status=? WHERE ticket_id=?",
-                 (status, ticket_id))
+      (status, ticket_id))
     db().commit()
     return jsonify(ok=True, email_status=status)
 
@@ -286,8 +312,7 @@ def checkin_page():
 @staff_required
 def checkin():
     ticket_id = ((request.get_json(silent=True) or {}).get("ticket_id") or "").strip()
-    row = q("SELECT * FROM attendees WHERE ticket_id=?",
-                       (ticket_id,)).fetchone()
+    row = q("SELECT * FROM attendees WHERE ticket_id=?", (ticket_id,)).fetchone()
     if not row:
         return jsonify(status="invalid", message="Ticket not found."), 404
     if row["checked_in_at"]:
@@ -295,8 +320,7 @@ def checkin():
                        organization=row["organization"],
                        message=f"Already checked in at {row['checked_in_at']}"), 409
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    q("UPDATE attendees SET checked_in_at=? WHERE ticket_id=?",
-                 (now, ticket_id))
+    q("UPDATE attendees SET checked_in_at=? WHERE ticket_id=?", (now, ticket_id))
     db().commit()
     return jsonify(status="ok", name=row["full_name"],
                    organization=row["organization"], message="Checked In")

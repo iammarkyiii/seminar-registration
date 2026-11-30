@@ -85,7 +85,7 @@ Notes for the free tier:
 Vercel cannot keep files, so SQLite does not persist there. The app uses a free Postgres database instead, and QR codes are generated in memory. Locally and on PythonAnywhere nothing changes (SQLite is used when no database URL is set).
 
 1. Push this folder to GitHub and import the repository in [Vercel](https://vercel.com/new). Vercel detects `app.py` as a Flask app.
-2. In your Vercel project open the **Storage** tab (or **Marketplace**), choose **Neon** (Postgres), create a free database and **Connect** it to the project. Vercel adds `DATABASE_URL` (and `POSTGRES_URL`) automatically. The app creates its table on first use.
+2. In your Vercel project open the **Storage** tab (or **Marketplace**), choose **Neon** (Postgres), create a free database and **Connect** it to the project. Vercel adds `DATABASE_URL` (and `POSTGRES_URL`) automatically. The app creates its table on first use. Use the pooled connection string (the app opens one connection per request).
 3. Open **Settings > Environment Variables** and add:
 
 | Name | Value |
@@ -101,7 +101,7 @@ Vercel cannot keep files, so SQLite does not persist there. The app uses a free 
 | `GOOGLE_SITE_VERIFICATION` | optional, see section 4 |
 
 4. Go to **Deployments**, open the latest one and choose **Redeploy** so the new variables apply.
-5. If you see `500` or `FUNCTION_INVOCATION_FAILED`, open the project's **Logs** tab (Runtime Logs) and read the error. Common causes: the Neon database is not connected to the project, or a variable has a typo.
+5. If you see `500` or `FUNCTION_INVOCATION_FAILED`, open the project's **Logs** tab (Runtime Logs) and read the error. The app refuses to run on Vercel (HTTP 503 and a log line naming the setting) when no database URL or no `SMTP_HOST` is set, so a missing variable shows up as an error instead of lost registrations. Other common cause: a variable has a typo.
 
 ## 4. Get found in search
 The public page already has a title, description, canonical link, Open Graph tags, `robots.txt` and `sitemap.xml`. Staff pages are marked `noindex`. Now tell the search engines:
@@ -122,4 +122,4 @@ Be realistic: indexing usually takes days to weeks, and a free `pythonanywhere.c
 - QR content is a random 32-hex ticket ID, so no personal data is in the code.
 - Second scan of the same ticket shows "Already checked in".
 - Without `SMTP_HOST` emails are saved as `.eml` files in `outbox/` (or the system temp folder if that is read-only) instead of being sent.
-- `attendees.db`, `qrcodes/`, `outbox/` and `.venv/` are git-ignored.
+- `attendees.db`, `outbox/` and `.venv/` are git-ignored.
