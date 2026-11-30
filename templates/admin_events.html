@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Manage events{% endblock %}
+{% block mainclass %}container-wide{% endblock %}
+{% block head %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block content %}
+<h1>Manage events</h1>
+{% if created %}<div class="notice-ok" role="status">Event created. People can now register on the <a href="/">home page</a>.</div>{% endif %}
+<div class="card">
+ <h2 class="sub">Create a new event</h2>
+ <p class="muted small">Only the name is required. The web address is made from the name automatically.</p>
+ <form method="post" action="/admin/events">
+  <label for="name">Event name *</label>
+  <input id="name" name="name" maxlength="120" required value="{{ values.get('name', '') }}" {% if errors.name %}class="invalid"{% endif %}>
+  <div class="err">{{ errors.name }}</div>
+  <label for="event_date">Date</label>
+  <input id="event_date" name="event_date" type="date" value="{{ values.get('event_date', '') }}">
+  <div class="err">{{ errors.event_date }}</div>
+  <label for="venue">Venue</label>
+  <input id="venue" name="venue" maxlength="200" value="{{ values.get('venue', '') }}">
+  <div class="err">{{ errors.venue }}</div>
+  <label for="description">Details</label>
+  <textarea id="description" name="description" rows="4" maxlength="2000">{{ values.get('description', '') }}</textarea>
+  <div class="err">{{ errors.description }}</div>
+  <label for="capacity">Seats available (leave empty for no limit)</label>
+  <input id="capacity" name="capacity" inputmode="numeric" value="{{ values.get('capacity', '') }}">
+  <div class="err">{{ errors.capacity }}</div>
+  <label class="check"><input type="checkbox" name="is_open" value="1" checked> Open for registration</label>
+  <button>Create event</button>
+ </form>
+</div>
+<h2 class="sub" style="margin-top:24px">All events</h2>
+<div class="table-wrap">
+<table><thead><tr><th>Name</th><th>Date</th><th>Venue</th><th>Registered</th><th>Checked in</th><th>Status</th><th></th></tr></thead>
+<tbody>
+{% for e in events %}<tr>
+<td><a href="/events/{{ e.slug }}">{{ e.name }}</a></td><td>{{ e.event_date }}</td><td>{{ e.venue }}</td>
+<td>{{ e.registered }}{% if e.capacity %} / {{ e.capacity }}{% endif %}</td><td>{{ e.checked_in }}</td>
+<td>{% if e.is_open %}<span class="badge b-ok">Open</span>{% else %}<span class="badge b-gray">Closed</span>{% endif %}</td>
+<td><a href="/admin?event={{ e.id }}">Attendees</a>
+ <form method="post" action="/admin/events/{{ e.id }}/toggle" class="inline-form"><button class="btn-small">{% if e.is_open %}Close{% else %}Reopen{% endif %}</button></form></td>
+</tr>{% endfor %}
+</tbody></table>
+{% if not events %}<div class="empty">No events yet.</div>{% endif %}
+</div>
+{% endblock %}

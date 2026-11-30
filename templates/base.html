@@ -1,26 +1,30 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block title %}{{ event }}{% endblock %}</title>
+<title>{% block title %}{{ site_title }}{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Bungee&display=swap">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 {% if google_verification %}<meta name="google-site-verification" content="{{ google_verification }}">
 {% endif %}{% block head %}{% endblock %}
 </head>
 <body>
 {% set ep = request.endpoint %}
+<div class="marquee" aria-hidden="true"><div class="marquee-track">
+{% for i in range(2) %}<div class="marquee-group"{% if i %} aria-hidden="true"{% endif %}><span>Register now</span><span>Free QR tickets</span><span>Check in in seconds</span><span>Pick your event</span><span>Ticket sent to your inbox</span></div>{% endfor %}
+</div></div>
+<div class="band"><a class="wordmark" href="/">{{ site_title }}</a></div>
 <header class="nav">
-  <div class="nav-inner">
-    <a class="brand" href="/">{{ event }}</a>
-    <nav aria-label="Main">
-      <a href="/" {% if ep == 'form' %}class="active" aria-current="page"{% endif %}>Register</a>
+  <nav aria-label="Main">
+      <a href="/" {% if ep in ('home', 'event_page') %}class="active" aria-current="page"{% endif %}>Events</a>
       <a href="/checkin" {% if ep == 'checkin_page' %}class="active" aria-current="page"{% endif %}>Check-in</a>
       <a href="/admin" {% if ep == 'admin' %}class="active" aria-current="page"{% endif %}>Attendees</a>
-    </nav>
-  </div>
+      <a href="/admin/events" {% if ep == 'admin_events' %}class="active" aria-current="page"{% endif %}>Manage events</a>
+  </nav>
 </header>
 <main class="{% block mainclass %}container{% endblock %}">
 {% block content %}{% endblock %}
 </main>
-<footer class="footer">{{ event }} &middot; Staff pages (Check-in, Attendees) require a login.</footer>
+<footer class="footer">{{ site_title }} &middot; Staff pages (Check-in, Attendees, Manage events) require a login.</footer>
 {% block scripts %}{% endblock %}
 </body></html>
