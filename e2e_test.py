@@ -15,7 +15,10 @@ def reset_db():
         with psycopg.connect(A.pg_url()) as cn: cn.execute("DROP TABLE IF EXISTS attendees, events CASCADE")
 reset_db()
 h={"Authorization":"Basic "+base64.b64encode(b"staff:change-me").decode()}
-c.get("/")  # creates the schema and the default event
+c.get("/")  # creates the schema
+with A.app.app_context(): ck("fresh DB has no placeholder event", A.q("select count(*) n from events").fetchone()["n"]==0)
+ck("empty home page ok", c.get("/").status_code==200)
+c.post("/admin/events",json={"name":"Annual Tech Seminar","description":"Talks"},headers=h)
 with A.app.app_context(): DEF=A.q("select * from events order by id").fetchone()
 SLUG=DEF["slug"]
 bad=c.post("/register",json={"full_name":"A","email":"x","organization":"","phone":"1","slug":SLUG}); print("invalid ->",bad.status_code,list(bad.json["errors"]))
@@ -97,8 +100,8 @@ ck("admin all events", "jane@example.com" in c.get("/admin",headers=h).text)
 import sqlite3 as _s3
 def old_schema(cur):
     cur.execute("""CREATE TABLE attendees (id %s, ticket_id TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE, organization TEXT NOT NULL, phone TEXT NOT NULL, created_at TEXT NOT NULL,
-      email_status TEXT NOT NULL DEFAULT 'pending', checked_in_at TEXT)""" % ("BIGSERIAL PRIMARY KEY" if A.USE_PG else "INTEGER PRIMARY KEY AUTOINCREMENT"))
+      email TEXT NOT NULL %s, organization TEXT NOT NULL, phone TEXT NOT NULL, created_at TEXT NOT NULL,
+      email_status TEXT NOT NULL DEFAULT 'pending', checked_in_at TEXT)""" % (("BIGSERIAL PRIMARY KEY","CONSTRAINT legacy_mail_uq UNIQUE") if A.USE_PG else ("INTEGER PRIMARY KEY AUTOINCREMENT","UNIQUE")))
 OLD=[(7,"a"*32,"Old One","old1@example.com","Acme","123456789","2024-01-01T00:00:00+00:00","sent",None),
      (9,"b"*32,"Old Two","old2@example.com","Acme","123456789","2024-01-02T00:00:00+00:00","sent","2024-02-01T00:00:00+00:00")]
 INS="INSERT INTO attendees (id,ticket_id,full_name,email,organization,phone,created_at,email_status,checked_in_at) VALUES (%s)"
@@ -127,6 +130,19 @@ r=c2.post("/admin/events",json={"name":"Second Event"},headers=h); S3=r.json["sl
 ck("old DB: same email other event OK", c2.post("/register",json={**P,"email":"old1@example.com","slug":S3}).status_code==200)
 ck("old DB: same email same event 409", c2.post("/register",json={**P,"email":"old1@example.com","slug":A.slugify(A.EVENT_NAME)}).status_code==409)
 with A.app.app_context(): ck("old DB: new ids continue after old max", A.q("select max(id) m from attendees").fetchone()["m"]>9)
+if A.USE_PG:
+    with A.app.app_context():
+        ck("PG: legacy email constraint (custom name) dropped", A.q("select count(*) n from pg_constraint where conrelid='attendees'::regclass and contype='u' and conname<>'attendees_ticket_id_key'").fetchone()["n"]==0)
+        ck("PG: event_id is NOT NULL after migration", A.q("select is_nullable n from information_schema.columns where table_name='attendees' and column_name='event_id'").fetchone()["n"]=="NO")
+# concurrent registrations never exceed capacity
+import threading
+cap=c2.post("/admin/events",json={"name":"Tiny Room","capacity":"3"},headers=h).json["slug"]
+codes=[]
+def go(i): codes.append(A.app.test_client().post("/register",json={**P,"email":f"race{i}@example.com","slug":cap}).status_code)
+ts=[threading.Thread(target=go,args=(i,)) for i in range(10)]
+[t.start() for t in ts]; [t.join() for t in ts]
+with A.app.app_context(): n=A.q("select count(*) n from attendees a join events e on e.id=a.event_id where e.slug=?",(cap,)).fetchone()["n"]
+ck("capacity holds under concurrency (%s)"%sorted(codes), n==3 and codes.count(200)==3 and codes.count(409)==7)
 reset_db(); A.DB_PATH=__import__("pathlib").Path(d)/"t.db"; A._schema_ready=False
 
 # --- Postgres URL handling and Vercel guards (no Postgres server needed) ---

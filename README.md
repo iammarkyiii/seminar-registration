@@ -38,7 +38,7 @@ Good to know:
 - One registration per email address **per event**. The same person can register for two different events, but not twice for the same one. A full event (seats used up) or a closed event refuses new registrations.
 - Event text is shown as plain text, so characters like `<` cannot break the pages.
 - Check-in works with any ticket and shows which event it belongs to.
-- Existing data: the first time the new version runs, the app updates the database by itself. Everyone who registered before is moved to a default event named from `EVENT_NAME` (details from `EVENT_INFO`), keeping their tickets and check-in status. Nothing is deleted. The old rule "one email in the whole database" is removed in the process (on SQLite the table is copied in a single transaction; on Postgres only the constraint `attendees_email_key` is dropped).
+- Existing data: the first time the new version runs, the app updates the database by itself. Everyone who registered before is moved to a default event named from `EVENT_NAME` (details from `EVENT_INFO`), keeping their tickets and check-in status. Nothing is deleted. The old rule "one email in the whole database" is removed in the process (on SQLite the table is copied in a single transaction; on Postgres any unique constraint or index on `email` alone is found and dropped, `event_id` is set to `NOT NULL`, and the migration fails loudly if the old rule is still there). A brand-new database starts with no events; create the first one at `/admin/events`.
 - `SITE_TITLE` (optional) sets the name shown in the top bar.
 
 ## 1. Run on your computer (Windows + VS Code)

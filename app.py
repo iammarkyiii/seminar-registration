@@ -148,13 +148,15 @@ def migrate(conn):
             "table_name='attendees' AND table_schema=current_schema()")}
     else:
         cols = {r["name"] for r in run("PRAGMA table_info(attendees)")}
-    # 1. make sure a default event exists, so old attendees have somewhere to go
-    if not run("SELECT 1 FROM events LIMIT 1").fetchone():
+    # 1. old attendees need a default event; fresh databases get none
+    if (not run("SELECT 1 FROM events LIMIT 1").fetchone()
+            and run("SELECT 1 FROM attendees LIMIT 1").fetchone()):
         ph4 = "%s,%s,%s,%s" if USE_PG else "?,?,?,?"
         run("INSERT INTO events (slug, name, description, created_at) "
             f"VALUES ({ph4})",
             (slugify(EVENT_NAME), EVENT_NAME, EVENT_INFO, now_iso()))
     default_id = run("SELECT MIN(id) AS id FROM events").fetchone()["id"]
+    # (default_id is None only when there are no attendees to attach)
     ph = "%s" if USE_PG else "?"
     if "event_id" not in cols:  # old single-event database
         if USE_PG:
@@ -176,15 +178,36 @@ def migrate(conn):
                 conn.rollback()
                 raise
     if USE_PG:
-        # constraint only: no rows are touched
-        if run("SELECT 1 FROM pg_constraint WHERE conname='attendees_email_key'"
-               " AND conrelid='attendees'::regclass").fetchone():
-            run("ALTER TABLE attendees DROP CONSTRAINT IF EXISTS attendees_email_key")
+        # constraints/indexes only: no rows are touched. Find every unique
+        # constraint covering exactly (email), whatever its name.
+        legacy = run("""SELECT c.conname FROM pg_constraint c
+            WHERE c.conrelid='attendees'::regclass AND c.contype='u'
+            AND array_length(c.conkey,1)=1 AND c.conkey[1]=(
+                SELECT attnum FROM pg_attribute
+                WHERE attrelid='attendees'::regclass AND attname='email')""").fetchall()
+        for r in legacy:
+            run('ALTER TABLE attendees DROP CONSTRAINT "%s"' % r["conname"].replace('"', '""'))
+        # a bare unique index on (email) (not a constraint) would do the same harm
+        for r in run("""SELECT i.indexrelid::regclass::text AS name FROM pg_index i
+            WHERE i.indrelid='attendees'::regclass AND i.indisunique
+            AND NOT i.indisprimary AND i.indnatts=1 AND i.indpred IS NULL
+            AND i.indkey[0]=(SELECT attnum FROM pg_attribute
+                WHERE attrelid='attendees'::regclass AND attname='email')""").fetchall():
+            run("DROP INDEX %s" % r["name"])
         run(f"UPDATE attendees SET event_id={ph} WHERE event_id IS NULL",
             (default_id,))
+        if run("SELECT 1 FROM information_schema.columns WHERE table_name="
+               "'attendees' AND table_schema=current_schema() AND "
+               "column_name='event_id' AND is_nullable='YES'").fetchone():
+            run("ALTER TABLE attendees ALTER COLUMN event_id SET NOT NULL")
         if not run("SELECT 1 FROM pg_indexes WHERE indexname="
                    "'attendees_event_email'").fetchone():
             run(EVENT_INDEX)
+        if run("""SELECT 1 FROM pg_index i WHERE i.indrelid='attendees'::regclass
+                  AND i.indisunique AND i.indnatts=1 AND NOT i.indisprimary
+                  AND i.indkey[0]=(SELECT attnum FROM pg_attribute WHERE
+                  attrelid='attendees'::regclass AND attname='email')""").fetchone():
+            raise RuntimeError("migration failed: attendees.email is still unique on its own")
     else:
         run(f"UPDATE attendees SET event_id={ph} WHERE event_id IS NULL",
             (default_id,))
@@ -221,6 +244,13 @@ def integrity_errors():
         import psycopg
         return (psycopg.errors.UniqueViolation,)
     return (sqlite3.IntegrityError,)
+
+
+def db_down_errors():
+    if USE_PG:
+        import psycopg
+        return (psycopg.OperationalError,)
+    return (sqlite3.OperationalError,)
 
 
 def db():
@@ -361,7 +391,10 @@ def short(text, n=160):
 
 @app.get("/")
 def home():
-    events = q(EVENT_SELECT + " WHERE e.is_open=1" + EVENT_ORDER).fetchall()
+    try:
+        events = q(EVENT_SELECT + " WHERE e.is_open=1" + EVENT_ORDER).fetchall()
+    except db_down_errors():
+        return render_template("unavailable.html"), 503
     return render_template("events.html", events=events, is_full=is_full,
                            short=short)
 
@@ -445,15 +478,23 @@ def register():
         return jsonify(ok=False, errors={"event": "This event is full."}), 409
     ticket_id = uuid.uuid4().hex
     try:
-        q("INSERT INTO attendees (ticket_id, full_name, email, organization,"
-          " phone, created_at, event_id) VALUES (?,?,?,?,?,?,?)",
-          (ticket_id, f["full_name"], f["email"], f["organization"],
-           f["phone"], now_iso(), ev["id"]))
+        if USE_PG:  # serialise registrations for this event so the seat check holds
+            q("SELECT id FROM events WHERE id=? FOR UPDATE", (ev["id"],))
+        # the seat check and the insert are one statement
+        cur = q("INSERT INTO attendees (ticket_id, full_name, email, organization,"
+                " phone, created_at, event_id) SELECT ?,?,?,?,?,?,e.id FROM events e"
+                " WHERE e.id=? AND (e.capacity IS NULL OR e.capacity > (SELECT"
+                " COUNT(*) FROM attendees a WHERE a.event_id=e.id))",
+                (ticket_id, f["full_name"], f["email"], f["organization"],
+                 f["phone"], now_iso(), ev["id"]))
+        full = cur.rowcount == 0
         db().commit()
     except integrity_errors():
         db().rollback()
         return jsonify(ok=False,
                        errors={"email": "This email is already registered for this event."}), 409
+    if full:
+        return jsonify(ok=False, errors={"event": "This event is full."}), 409
 
     status = send_ticket(f["full_name"], f["email"], ticket_id,
                          make_qr(ticket_id), ev)
