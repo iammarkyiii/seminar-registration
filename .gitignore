@@ -3,3 +3,4 @@ __pycache__/
 attendees.db
 qrcodes/
 outbox/
+.agents/
